@@ -92,12 +92,7 @@ p.lead{color:var(--muted);max-width:480px}
 .panel{display:grid;grid-template-rows:0fr;transition:grid-template-rows .8s var(--ease)}
 .panel.open{grid-template-rows:1fr}
 .panel>div{overflow:hidden;min-height:0}
-.legend{display:flex;gap:30px;flex-wrap:wrap;margin-top:38px;font-size:.84rem;color:var(--muted)}
-.legend b{color:var(--ink)}
-.filters{position:relative;display:flex;gap:28px;margin-top:26px;border-bottom:1px solid var(--line)}
-.filters button{border:none;background:none;padding:10px 0;font:500 .88rem 'Inter',sans-serif;color:var(--muted);cursor:pointer;transition:color .3s}
-.filters button:hover,.filters button.on{color:var(--ink)}
-#ink{position:absolute;bottom:-1px;height:1px;background:var(--ink);transition:left .6s var(--ease),width .6s var(--ease)}
+.list{margin-top:34px;border-top:1px solid var(--line);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .row{position:relative;display:grid;grid-template-columns:52px 1fr auto auto;gap:18px;align-items:center;padding:14px 10px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .3s}
 .row:hover,.row.on{background:var(--pink-light)}
 .th{position:relative;width:52px;height:52px;border-radius:var(--r);overflow:hidden;background:var(--pink)}
@@ -115,7 +110,8 @@ p.lead{color:var(--muted);max-width:480px}
 .row.on .nm{color:var(--pink-deep)}
 .tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .tag{font-size:.72rem;padding:3px 9px;border:1px solid var(--line);border-radius:var(--r);color:var(--muted);white-space:nowrap;transition:border-color .4s,color .4s}
-.tag.h{background:var(--ink);border-color:var(--ink);color:#fff}
+.row::after{content:"";position:absolute;left:0;bottom:-1px;height:2px;width:100%;background:var(--pink-deep);transform-origin:left;transform:scaleX(var(--p,0))}
+.covers{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .tag.ok{border-color:#9ad3b4;color:#25704a;background:#eef9f2}
 .tag.no{border-color:var(--line);color:#9b8a93;text-decoration:line-through}
 @media(max-width:640px){.row{grid-template-columns:52px 1fr}.row .tags,.row>.tag{grid-column:2;justify-content:flex-start;width:fit-content}}
@@ -188,18 +184,8 @@ footer{padding:0 0 30px;font-size:.8rem;color:var(--muted)}
 
     <div class="panel" id="libPanel">
       <div>
-        <div class="legend">
-          <div><b>Loop</b> — korte melodie die zelf herhaalt.</div>
-          <div><b>Nummer</b> — een compleet uitgewerkt stuk.</div>
-        </div>
-        <div class="filters" id="filters">
-          <button class="on" data-f="all">Alles</button>
-          <button data-f="Loop">Loops</button>
-          <button data-f="Nummer">Nummers</button>
-          <span id="ink"></span>
-        </div>
         <div class="list" id="list"></div>
-        <p class="list-note">Previews zijn een korte schets.</p>
+        <p class="list-note">Klik op een track om te luisteren.</p>
       </div>
     </div>
   </div>
@@ -221,99 +207,126 @@ footer{padding:0 0 30px;font-size:.8rem;color:var(--muted)}
 <footer><div class="wrap">© <span id="yr"></span> GIIS</div></footer>
 
 <script>
-const CONTACT_EMAIL = "jouw@email.nl"; // <- vul hier jouw e-mailadres in
-const PHOTOS = [ // tijdelijke foto's
-  "https://i.ibb.co/sdwxgqvS/Chat-GPT-Image-Jul-23-2026-01-58-16-PM.png",
-  "https://i.ibb.co/FbkSQqrp/Chat-GPT-Image-Sep-16-2026-07-36-15-PM.png",
-  "https://i.ibb.co/rKp0Dndz/copy-AEE59-A9-E-49-E6-40-D6-9-FED-6-AEFC01558-B0.jpg",
-  "https://i.ibb.co/7JvJ0W0m/d3fd72ffd227f8df16d3811b203c9405-tplv-tiktokx-cropcenter-1080-1080.jpg"
+/* ============================================================
+   INSTELLINGEN – dit mag je zelf aanpassen
+   ============================================================ */
+const CONTACT_EMAIL = "jouw@email.nl";   // <- jouw e-mailadres voor aanvragen
+const ICOON_FOTO = 1;                    // <- welke foto (1-4) het icoon bij alle tracks is
+const TRACKS = [
+  // bestand = naam van het geluidsbestand in de map audio/ (zonder .mp3)
+  // tags    = optioneel, bijvoorbeeld ['124 BPM','House']
+  {naam:'Dubbele dienst', bestand:'dubbele-dienst', beschikbaar:true, tags:[]},
+  {naam:'Limoncello',     bestand:'limoncello',     beschikbaar:true, tags:[]},
+  {naam:'Keppi & Saffis', bestand:'keppi-saffis',   beschikbaar:true, tags:[]},
+  {naam:'Favoriti',       bestand:'favoriti',       beschikbaar:true, tags:[]},
+  {naam:'korpsig',        bestand:'korpsig',        beschikbaar:true, tags:[]},
+  {naam:'mellow',         bestand:'mellow',         beschikbaar:true, tags:[]},
 ];
+const SLEUTEL = "giis-roze-2026";        // moet gelijk zijn aan die in versleutel.html
+/* ============================================================ */
+
 const $=id=>document.getElementById(id);
 $('yr').textContent=new Date().getFullYear();
 
-/* ---------- covers ---------- */
-$('covers').innerHTML=PHOTOS.map((p,i)=>`
-  <a class="cover" href="#muziek" aria-label="Naar de muziek">
-    <img src="${p}" alt="" referrerpolicy="no-referrer">
-  </a>`).join('');
+/* ---------- foto's uit de map fotos/ ---------- */
+function laadFoto(img,nr){
+  const soorten=['jpg','jpeg','png','webp','JPG','JPEG','PNG'];
+  let i=0;
+  img.onerror=()=>{ if(++i<soorten.length) img.src=`fotos/foto${nr}.${soorten[i]}`; else img.remove(); };
+  img.src=`fotos/foto${nr}.${soorten[0]}`;
+}
+$('covers').innerHTML=[1,2,3,4].map(()=>'<a class="cover" href="#muziek" aria-label="Naar de muziek"><img alt="" draggable="false"></a>').join('');
+document.querySelectorAll('.cover img').forEach((img,i)=>laadFoto(img,i+1));
 
 /* ---------- rustig infaden ---------- */
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.2});
 document.querySelectorAll('.rv').forEach(el=>io.observe(el));
 
-/* ---------- bibliotheek ---------- */
-const n=null;
-const LOOPS=[
- {name:'Sunset Pulse',type:'Loop',genre:'House',bpm:124,key:'A mineur',mood:'Warm',ok:1,root:57,seq:[0,n,n,7,n,n,12,n,10,n,7,n,3,n,n,n]},
- {name:'Pink Hour',type:'Loop',genre:'House',bpm:126,key:'F mineur',mood:'Akkoorden',ok:1,root:53,seq:[0,n,3,n,7,n,3,n,0,n,3,n,10,n,7,n]},
- {name:'Pool Party',type:'Nummer',genre:'House',bpm:128,key:'E mineur',mood:'Energiek',ok:1,root:52,seq:[0,n,12,n,0,n,12,n,0,n,15,n,0,n,12,n]},
- {name:'Glass Heart',type:'Nummer',genre:'Pop',bpm:108,key:'C majeur',mood:'Melodie',ok:1,root:60,seq:[0,n,4,n,7,n,12,n,11,n,7,n,4,n,7,n]},
- {name:'Late Lights',type:'Nummer',genre:'House',bpm:122,key:'D mineur',mood:'Donker',ok:0,root:62,seq:[0,0,n,0,n,3,n,5,0,0,n,0,n,7,n,5]},
- {name:'Midnight Lift',type:'Loop',genre:'House',bpm:125,key:'B mineur',mood:'Opbouw',ok:1,root:59,seq:[0,n,n,0,n,n,3,n,n,5,n,n,7,n,10,12]},
- {name:'Neon Kiss',type:'Loop',genre:'Pop',bpm:112,key:'G majeur',mood:'Hook',ok:1,root:55,seq:[12,n,n,11,n,7,n,n,9,n,n,7,n,4,n,n]},
- {name:'Cotton Sky',type:'Nummer',genre:'Pop',bpm:100,key:'Bb majeur',mood:'Rustig',ok:0,root:58,seq:[0,n,n,n,7,n,n,n,9,n,n,n,5,n,n,n]},
-];
-let playingIdx=null,filter='all';
-function mark(){
-  document.querySelectorAll('.row').forEach(r=>r.classList.toggle('on',+r.dataset.i===playingIdx));
+/* ---------- tracklijst ---------- */
+$('list').innerHTML=TRACKS.map((t,i)=>`
+  <div class="row" data-i="${i}" role="button" tabindex="0" aria-label="Speel of stop ${t.naam}">
+    <div class="th"><img alt="" draggable="false"><span class="ov"><b>▶</b><i></i><i></i><i></i></span></div>
+    <div class="nm">${t.naam}<small></small></div>
+    <div class="tags">${t.tags.map(x=>`<span class="tag">${x}</span>`).join('')}</div>
+    <span class="tag ${t.beschikbaar?'ok':'no'}">${t.beschikbaar?'Beschikbaar':'Vergeven'}</span>
+  </div>`).join('');
+const rows=[...document.querySelectorAll('.row')];
+rows.forEach(r=>laadFoto(r.querySelector('img'),ICOON_FOTO));
+
+/* ---------- afspelen (geen <audio>-speler, dus geen downloadknop) ---------- */
+let ctx,bron,speelt=null,beurt=0,start=0,frame;
+const geheugen=[];
+function audio(){
+  if(!ctx){
+    if(navigator.audioSession) navigator.audioSession.type='playback'; // iPhone: ook op stil
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+  }
+  if(ctx.state==='suspended') ctx.resume();
+  return ctx;
 }
-function render(){
-  $('list').innerHTML=LOOPS.map((l,i)=>({l,i})).filter(({l})=>filter==='all'||l.type===filter).map(({l,i},k)=>`
-    <div class="row" data-i="${i}" role="button" tabindex="0" aria-label="Speel of stop ${l.name}">
-      <div class="th"><img src="${PHOTOS[i%PHOTOS.length]}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="ov"><b>▶</b><i></i><i></i><i></i></span></div>
-      <div class="nm">${l.name}<small>${l.mood}</small></div>
-      <div class="tags"><span class="tag h">${l.type}</span><span class="tag">${l.genre}</span><span class="tag">${l.bpm} BPM</span><span class="tag">${l.key}</span></div>
-      <span class="tag ${l.ok?'ok':'no'}">${l.ok?'Beschikbaar':'Vergeven'}</span>
-    </div>`).join('');
-  mark();
+function ontsleutel(data){
+  const u=new Uint8Array(data);
+  for(let i=0;i<u.length;i++) u[i]^=SLEUTEL.charCodeAt(i%SLEUTEL.length)^((i*31+7)&255);
+  return u.buffer;
 }
-function moveInk(){const b=$('filters').querySelector('.on');$('ink').style.left=b.offsetLeft+'px';$('ink').style.width=b.offsetWidth+'px'}
-render();moveInk();
-document.fonts&&document.fonts.ready.then(moveInk);
+async function haal(naam){
+  const r=await fetch(`audio/${naam}`,{cache:'no-cache'});
+  if(!r.ok) throw new Error('niet gevonden');
+  return r.arrayBuffer();
+}
+function laad(i){
+  if(!geheugen[i]) geheugen[i]=(async()=>{
+    const naam=TRACKS[i].bestand;
+    let data;
+    try{ data=ontsleutel(await haal(naam+'.giis')); }  // versleutelde versie
+    catch{ data=await haal(naam+'.mp3'); }             // anders de gewone mp3
+    const buf=await audio().decodeAudioData(data);
+    const s=Math.round(buf.duration);
+    rows[i].querySelector('small').textContent=`0:${String(s).padStart(2,'0')}`;
+    return buf;
+  })().catch(err=>{ geheugen[i]=null; throw err; });
+  return geheugen[i];
+}
+function stop(){
+  beurt++;
+  cancelAnimationFrame(frame);
+  if(bron){ bron.stop(); bron=null; }
+  if(speelt!==null){ rows[speelt].classList.remove('on'); rows[speelt].style.removeProperty('--p'); }
+  speelt=null;
+}
+async function speel(i){
+  audio();
+  const zelfde=speelt===i;
+  stop();
+  if(zelfde) return;
+  const mijn=beurt;
+  speelt=i; rows[i].classList.add('on');
+  let buf;
+  try{ buf=await laad(i); }
+  catch{
+    if(mijn===beurt){ stop(); rows[i].querySelector('small').textContent='Nog niet beschikbaar'; }
+    return;
+  }
+  if(mijn!==beurt) return;
+  bron=ctx.createBufferSource(); bron.buffer=buf; bron.loop=true; bron.connect(ctx.destination);
+  start=ctx.currentTime; bron.start();
+  (function teken(){
+    rows[i].style.setProperty('--p',((ctx.currentTime-start)%buf.duration)/buf.duration);
+    frame=requestAnimationFrame(teken);
+  })();
+}
+$('list').addEventListener('click',e=>{const r=e.target.closest('.row');if(r)speel(+r.dataset.i)});
+$('list').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const r=e.target.closest('.row');if(r){e.preventDefault();speel(+r.dataset.i)}}});
+
 $('libBtn').addEventListener('click',()=>{
   const open=$('libPanel').classList.toggle('open');
   $('libBtn').setAttribute('aria-expanded',open);
   $('libBtn').textContent=open?'Sluit bibliotheek':'Bekijk bibliotheek';
-  if(open){render();moveInk()}else{stop()}
+  if(open){ audio(); TRACKS.forEach((_,i)=>laad(i).catch(()=>{})); } else stop();
 });
-$('filters').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;
-  $('filters').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
-  filter=b.dataset.f;moveInk();render();
-});
-$('list').addEventListener('click',e=>{const r=e.target.closest('.row');if(r)play(+r.dataset.i)});
-$('list').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const r=e.target.closest('.row');if(r){e.preventDefault();play(+r.dataset.i)}}});
 
-/* ---------- preview (Web Audio) ---------- */
-let ctx,timer,step=0,nextT=0,master;
-const mtof=m=>440*Math.pow(2,(m-69)/12);
-function kick(t){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);g.gain.setValueAtTime(.9,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(g).connect(master);o.start(t);o.stop(t+.32)}
-function noise(t,dur,hp,vol){const len=ctx.sampleRate*dur,b=ctx.createBuffer(1,len,ctx.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=Math.random()*2-1;const s=ctx.createBufferSource();s.buffer=b;const f=ctx.createBiquadFilter();f.type='highpass';f.frequency.value=hp;const g=ctx.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f).connect(g).connect(master);s.start(t)}
-function synth(t,midi,len,bass){const o=ctx.createOscillator(),f=ctx.createBiquadFilter(),g=ctx.createGain();o.type=bass?'sine':'sawtooth';o.frequency.value=mtof(midi);f.type='lowpass';f.frequency.setValueAtTime(2600,t);f.frequency.exponentialRampToValueAtTime(500,t+len);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(bass?.5:.2,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(f).connect(g).connect(master);o.start(t);o.stop(t+len+.02)}
-function schedule(l){
-  const s16=60/l.bpm/4,house=l.genre==='House',full=l.type==='Nummer';
-  while(nextT<ctx.currentTime+.15){
-    const s=step%16,t=nextT;
-    if(full){
-      if(house){if(s%4===0)kick(t);if(s%4===2)noise(t,.06,7000,.18);if(s===4||s===12)noise(t,.14,1800,.25)}
-      else{if(s===0||s===8||s===10)kick(t);if(s===4||s===12)noise(t,.18,1500,.35);if(s%2===0)noise(t,.04,8000,.1)}
-    }
-    const nt=l.seq[s];
-    if(nt!==null){synth(t,l.root+12+nt,s16*(house?1.8:3));if(s%8===0)synth(t,l.root-12,s16*3,true)}
-    nextT+=s16;step++;
-  }
-}
-function stop(){clearInterval(timer);timer=null;if(master)master.gain.setTargetAtTime(0,ctx.currentTime,.05);playingIdx=null;mark()}
-function play(i){
-  if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();
-  if(ctx.state==='suspended')ctx.resume();
-  const was=playingIdx;stop();
-  if(was===i)return;
-  master=ctx.createGain();master.gain.value=.55;master.connect(ctx.destination);
-  playingIdx=i;step=0;nextT=ctx.currentTime+.05;
-  timer=setInterval(()=>schedule(LOOPS[i]),25);
-  mark();
-}
+/* rechtermuisknop uit op foto's en tracks */
+[$('covers'),$('list')].forEach(el=>el.addEventListener('contextmenu',e=>e.preventDefault()));
 
 /* ---------- formulier ---------- */
 $('form').addEventListener('submit',e=>{
